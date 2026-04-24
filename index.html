@@ -1,0 +1,313 @@
+<!DOCTYPE html>
+<html lang="hr">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Klara & Bruno 💍</title>
+
+<link href="https://fonts.googleapis.com/css2?family=Poppins:wght@300;400;600&family=Playfair+Display:wght@500;700&display=swap" rel="stylesheet">
+<script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js"></script>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/jszip/3.10.1/jszip.min.js"></script>
+
+<style>
+body{
+margin:0;
+font-family:Poppins, sans-serif;
+background:linear-gradient(#fffaf5,#f3e5d8);
+overflow-x:hidden;
+}
+
+/* LOGIN */
+#login{
+position:fixed;
+width:100%;
+height:100%;
+background:url("hero.jpg") center/cover no-repeat;
+display:flex;
+justify-content:center;
+align-items:center;
+z-index:999;
+}
+#login::before{
+content:"";
+position:absolute;
+width:100%;
+height:100%;
+background:rgba(0,0,0,0.5);
+backdrop-filter: blur(5px);
+}
+.login-box{
+position:relative;
+z-index:2;
+background:rgba(255,255,255,0.15);
+padding:40px;
+border-radius:20px;
+text-align:center;
+color:white;
+backdrop-filter: blur(10px);
+max-width:350px;
+}
+
+input{
+width:100%;
+padding:12px;
+border-radius:12px;
+border:none;
+margin:10px 0;
+}
+
+button{
+width:100%;
+padding:12px;
+border:none;
+border-radius:25px;
+background:linear-gradient(45deg,#c6a46c,#e8c88a);
+color:white;
+margin-top:10px;
+cursor:pointer;
+}
+
+/* HERO */
+.hero{
+background:url("hero1.jpg") center/cover no-repeat;
+height:50vh;
+display:flex;
+flex-direction:column;
+justify-content:center;
+align-items:center;
+color:white;
+text-align:center;
+}
+
+/* GALLERY */
+.gallery{
+display:grid;
+grid-template-columns:repeat(auto-fill,minmax(200px,1fr));
+gap:10px;
+padding:15px;
+}
+.gallery img{
+width:100%;
+height:200px;
+object-fit:cover;
+border-radius:12px;
+cursor:pointer;
+}
+
+/* LIGHTBOX */
+#lightbox{
+display:none;
+position:fixed;
+width:100%;
+height:100%;
+background:rgba(0,0,0,0.9);
+justify-content:center;
+align-items:center;
+z-index:999;
+}
+#lightbox img{
+max-width:90%;
+max-height:80%;
+}
+.arrow{
+position:absolute;
+top:50%;
+font-size:40px;
+color:white;
+cursor:pointer;
+}
+.left{ left:20px; }
+.right{ right:20px; }
+
+</style>
+</head>
+
+<body>
+
+<div id="login">
+<div class="login-box">
+<h1>Klara & Bruno 💍</h1>
+<p>20. srpnja 2026</p>
+<input type="password" id="pass" placeholder="Lozinka">
+<button onclick="enter()">Uđi</button>
+</div>
+</div>
+
+<div class="hero">
+<h1>Klara & Bruno</h1>
+<p>Podijelite uspomene 💛</p>
+</div>
+
+<div style="padding:20px;text-align:center;">
+<input type="text" id="username" placeholder="Vaše ime">
+<button onclick="upload()">📸 Dodaj slike</button>
+<button onclick="downloadAll()">📦 Preuzmi</button>
+</div>
+
+<input type="file" id="file" multiple hidden>
+
+<div class="gallery" id="gallery"></div>
+
+<div id="lightbox">
+<span class="arrow left" onclick="prev()">❮</span>
+<img id="lightbox-img">
+<span class="arrow right" onclick="next()">❯</span>
+</div>
+
+<script>
+const client = window.supabase.createClient(
+"https://pfjqfnqpqljlsytjnsrw.supabase.co",
+"sb_publishable_sDCNISDGhcLJPBamCpJ5BA_fkpcVRtZ"
+);
+
+let images = [];
+let current = 0;
+
+let offset = 0;
+const limit = 40;
+let loading = false;
+
+/* LOGIN */
+function enter(){
+if(document.getElementById("pass").value === "svadba2026"){
+document.getElementById("login").style.display="none";
+loadGallery();
+}
+}
+
+/* KOMPRESIJA */
+function compressImage(file){
+return new Promise(resolve=>{
+const img = new Image();
+const reader = new FileReader();
+
+reader.onload = e => img.src = e.target.result;
+
+img.onload = ()=>{
+const canvas = document.createElement("canvas");
+const ctx = canvas.getContext("2d");
+
+const maxWidth = 1200;
+const scale = maxWidth / img.width;
+
+canvas.width = maxWidth;
+canvas.height = img.height * scale;
+
+ctx.drawImage(img,0,0,canvas.width,canvas.height);
+
+canvas.toBlob(resolve,"image/jpeg",0.7);
+};
+
+reader.readAsDataURL(file);
+});
+}
+
+/* UPLOAD */
+function upload(){
+document.getElementById("file").click();
+}
+
+document.getElementById("file").addEventListener("change", async e=>{
+let files = Array.from(e.target.files).slice(0,10);
+
+for(let file of files){
+
+if(file.size > 8*1024*1024){
+alert("Slika prevelika");
+continue;
+}
+
+let compressed = await compressImage(file);
+let filename = Date.now()+"_"+file.name;
+
+await client.storage.from("photos").upload(filename, compressed);
+}
+
+offset=0;
+images=[];
+document.getElementById("gallery").innerHTML="";
+loadGallery();
+});
+
+/* GALLERY LOAD */
+async function loadGallery(){
+if(loading) return;
+loading = true;
+
+const { data } = await client.storage
+.from("photos")
+.list("",{limit,offset});
+
+const gallery = document.getElementById("gallery");
+
+data.forEach(file=>{
+const { data:urlData } = client.storage.from("photos").getPublicUrl(file.name);
+const url = urlData.publicUrl;
+
+images.push(url);
+
+const img = document.createElement("img");
+img.src = url;
+img.loading="lazy";
+
+img.onclick = ()=>{
+current = images.length-1;
+openLightbox();
+};
+
+gallery.appendChild(img);
+});
+
+offset+=limit;
+loading=false;
+}
+
+/* INFINITE SCROLL */
+window.addEventListener("scroll",()=>{
+if(window.innerHeight + window.scrollY >= document.body.offsetHeight - 200){
+loadGallery();
+}
+});
+
+/* LIGHTBOX */
+function openLightbox(){
+document.getElementById("lightbox").style.display="flex";
+showImage();
+}
+function showImage(){
+document.getElementById("lightbox-img").src = images[current];
+}
+function next(){
+current=(current+1)%images.length;
+showImage();
+}
+function prev(){
+current=(current-1+images.length)%images.length;
+showImage();
+}
+
+/* DOWNLOAD */
+async function downloadAll(){
+if(images.length>100){
+alert("Previše slika za download 😅");
+return;
+}
+
+const zip = new JSZip();
+
+for(let i=0;i<images.length;i++){
+const res = await fetch(images[i]);
+const blob = await res.blob();
+zip.file("slika_"+(i+1)+".jpg", blob);
+}
+
+const content = await zip.generateAsync({type:"blob"});
+const a=document.createElement("a");
+a.href=URL.createObjectURL(content);
+a.download="svadba.zip";
+a.click();
+}
+</script>
+
+</body>
+</html>
